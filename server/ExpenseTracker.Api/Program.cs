@@ -1,14 +1,20 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using ExpenseTracker.Api.Data;
 using ExpenseTracker.Api.Models;
 using ExpenseTracker.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// The desktop app passes its process id; otherwise this is the hosted website (or local development).
+var desktopParentPid = int.TryParse(builder.Configuration["Desktop:ParentPid"], out var pid) ? pid : (int?)null;
+var hosted = desktopParentPid is null && !builder.Environment.IsDevelopment();
 
 // PostgreSQL for the hosted / dev setup; SQLite (a single file) for the desktop app.
 var useSqlite = string.Equals(builder.Configuration["Database:Provider"], "Sqlite", StringComparison.OrdinalIgnoreCase);
@@ -23,6 +29,9 @@ builder.Services.Configure<JwtOptions>(jwtSection);
 var jwt = jwtSection.Get<JwtOptions>()!;
 if (Encoding.UTF8.GetByteCount(jwt.Key) < 32)
     throw new InvalidOperationException("Jwt:Key must be at least 32 bytes.");
+// The key in appsettings.json is public (it's in the repository), so a hosted site must set its own.
+if (hosted && jwt.Key.StartsWith("CHANGE-ME", StringComparison.Ordinal))
+    throw new InvalidOperationException("Set a secret Jwt:Key (app setting Jwt__Key) before running in production.");
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -47,13 +56,33 @@ builder.Services.AddSingleton<TokenService>();
 builder.Services.AddScoped<IncomeService>();
 builder.Services.AddScoped<BalanceLedger>();
 // Set by the desktop app so the API exits along with it.
-if (int.TryParse(builder.Configuration["Desktop:ParentPid"], out var parentPid))
+if (desktopParentPid is { } parentPid)
     builder.Services.AddHostedService(sp => ActivatorUtilities.CreateInstance<ParentProcessWatcher>(sp, parentPid));
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();
+
+// Slows down password guessing: each IP address gets 10 sign-in / sign-up / password-change attempts a minute.
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.OnRejected = (ctx, _) => new ValueTask(Results.Problem(
+        title: "Too many attempts. Please wait a minute and try again.",
+        statusCode: StatusCodes.Status429TooManyRequests).ExecuteAsync(ctx.HttpContext));
+    o.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+
+// Azure App Service terminates HTTPS and forwards requests; trust its headers for the real client IP and scheme.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod()));
@@ -68,7 +97,17 @@ using (var scope = app.Services.CreateScope())
         scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Database"));
 }
 
+if (desktopParentPid is null) app.UseForwardedHeaders();
 app.UseExceptionHandler();
+if (hosted) app.UseHsts();
+app.Use(async (ctx, next) =>
+{
+    var headers = ctx.Response.Headers;
+    headers.XContentTypeOptions = "nosniff";
+    headers.XFrameOptions = "DENY";
+    headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
 // In the desktop build the Angular app is published into wwwroot and served from the same origin as the API.
 var serveClient = app.Environment.WebRootPath is { } webRoot && File.Exists(Path.Combine(webRoot, "index.html"));
 if (serveClient)
@@ -79,6 +118,7 @@ if (serveClient)
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 if (serveClient) app.MapFallbackToFile("index.html");

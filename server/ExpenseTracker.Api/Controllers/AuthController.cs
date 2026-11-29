@@ -5,6 +5,7 @@ using ExpenseTracker.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace ExpenseTracker.Api.Controllers;
@@ -26,6 +27,7 @@ public class AuthController(AppDbContext db, TokenService tokens, IPasswordHashe
     ];
 
     [HttpPost("register")]
+    [EnableRateLimiting("auth")]
     public async Task<ActionResult<AuthResponse>> Register(RegisterRequest req)
     {
         var email = req.Email.Trim().ToLowerInvariant();
@@ -42,6 +44,7 @@ public class AuthController(AppDbContext db, TokenService tokens, IPasswordHashe
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting("auth")]
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest req)
     {
         var email = req.Email.Trim().ToLowerInvariant();
@@ -62,6 +65,7 @@ public class AuthController(AppDbContext db, TokenService tokens, IPasswordHashe
 
     [Authorize]
     [HttpPost("change-password")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest req)
     {
         var user = await db.Users.FindAsync(User.GetUserId());

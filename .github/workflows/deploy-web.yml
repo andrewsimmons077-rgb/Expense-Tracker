@@ -1,0 +1,61 @@
+# Builds the website (Angular app served by the API) and deploys it to Azure App Service.
+# Runs on every push to main that touches the client or server, or manually from the Actions tab.
+# Setup: docs/deploy-azure.md (needs the AZURE_WEBAPP_NAME variable and AZURE_WEBAPP_PUBLISH_PROFILE secret).
+name: Deploy website to Azure
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'client/**'
+      - 'server/**'
+      - '.github/workflows/deploy-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Skipped (not failed) until Azure is set up.
+    if: vars.AZURE_WEBAPP_NAME != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.webapp-url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the Angular app
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publish the API with the app in wwwroot
+        run: |
+          dotnet publish server/ExpenseTracker.Api -c Release -o publish
+          mkdir -p publish/wwwroot
+          cp -r client/dist/client/browser/. publish/wwwroot/
+
+      - name: Deploy to Azure App Service
+        id: deploy
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: publish

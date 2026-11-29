@@ -71,6 +71,12 @@ npm start
 
 Open http://localhost:4200, create an account, and start adding expenses.
 
+## Hosting the website (Azure)
+
+The website (API plus Angular app, one App Service) and its PostgreSQL database can be hosted on Azure; pushes to `main` deploy automatically through GitHub Actions. Step-by-step setup: [docs/deploy-azure.md](docs/deploy-azure.md).
+
+When hosted, the API requires its own `Jwt__Key`, limits sign-in, sign-up and password changes to 10 attempts a minute per IP address, trusts Azure's forwarded headers for the client IP and HTTPS, and sends HSTS and basic security headers.
+
 ## Desktop app (Windows)
 
 The `desktop/` folder packages everything into a Windows installer you can share. Nobody needs PostgreSQL, .NET or Node to run it.
