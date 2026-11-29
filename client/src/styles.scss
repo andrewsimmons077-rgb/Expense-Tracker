@@ -193,6 +193,7 @@ textarea {
   border-radius: 10px;
 
   label {
+    position: relative;
     flex: 1;
     text-align: center;
     padding: 7px 10px;
@@ -208,8 +209,14 @@ textarea {
       box-shadow: var(--shadow-sm);
     }
   }
-  input {
+  // The radios stay in the page for keyboard and screen-reader use but take up no space.
+  // (input[type='radio'] outranks `.field input { width: 100% }`, which made them overflow the form sideways.)
+  input[type='radio'] {
     position: absolute;
+    inset: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
     opacity: 0;
     pointer-events: none;
   }
