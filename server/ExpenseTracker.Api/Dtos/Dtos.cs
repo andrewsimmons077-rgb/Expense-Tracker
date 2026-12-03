@@ -9,12 +9,12 @@ public record RegisterRequest(
     [Required, MinLength(8), MaxLength(100)] string Password,
     [Required, MaxLength(100)] string DisplayName);
 
-public record LoginRequest([Required, EmailAddress] string Email, [Required] string Password);
+public record LoginRequest([Required, EmailAddress, MaxLength(256)] string Email, [Required, MaxLength(100)] string Password);
 
 public record UserDto(Guid Id, string Email, string DisplayName, DateTime CreatedAt);
 
 public record ChangePasswordRequest(
-    [Required] string CurrentPassword,
+    [Required, MaxLength(100)] string CurrentPassword,
     [Required, MinLength(8), MaxLength(100)] string NewPassword);
 
 public record AuthResponse(string Token, DateTime ExpiresAt, UserDto User);
@@ -40,15 +40,15 @@ public record IncomeSourceDto(Guid Id, string Title, decimal Amount, PayFrequenc
 public record IncomeSourceRequest(
     [Required, MaxLength(100)] string Title,
     [Range(0.01, 999_999_999_999)] decimal Amount,
-    PayFrequency Frequency,
-    DateOnly NextPayDate);
+    [EnumDataType(typeof(PayFrequency))] PayFrequency Frequency,
+    [ReasonableDate] DateOnly NextPayDate);
 
 public record IncomePaymentDto(Guid Id, string Title, decimal Amount, DateOnly Date, bool Received, bool OneTime, Guid? IncomeSourceId);
 
 public record OneTimePayRequest(
     [Required, MaxLength(100)] string Title,
     [Range(0.01, 999_999_999_999)] decimal Amount,
-    DateOnly Date,
+    [ReasonableDate] DateOnly Date,
     Guid? IncomeSourceId);
 
 public record IncomeOverview(
@@ -83,17 +83,17 @@ public record ExpenseDto(
 public record ExpenseRequest(
     [Required, MaxLength(200)] string Title,
     [Range(0.01, 9_999_999_999)] decimal Amount,
-    DateOnly Date,
-    DateOnly? DueDate,
-    ExpenseStatus Status,
+    [ReasonableDate] DateOnly Date,
+    [ReasonableDate] DateOnly? DueDate,
+    [EnumDataType(typeof(ExpenseStatus))] ExpenseStatus Status,
     [MaxLength(2000)] string? Notes,
     Guid? CategoryId,
-    Recurrence Recurrence = Recurrence.None);
+    [EnumDataType(typeof(Recurrence))] Recurrence Recurrence = Recurrence.None);
 
 public record ExpenseQuery(
-    string? Search,
+    [MaxLength(200)] string? Search,
     Guid? CategoryId,
-    ExpenseStatus? Status,
+    [EnumDataType(typeof(ExpenseStatus))] ExpenseStatus? Status,
     bool? Overdue,
     DateOnly? From,
     DateOnly? To,

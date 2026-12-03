@@ -11,6 +11,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+// Requests are small JSON documents; refuse anything over 1 MB instead of buffering it.
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 1024 * 1024);
 
 // The desktop app passes its process id; otherwise this is the hosted website (or local development).
 var desktopParentPid = int.TryParse(builder.Configuration["Desktop:ParentPid"], out var pid) ? pid : (int?)null;
@@ -49,6 +51,7 @@ builder.Services
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+        o.Events = new JwtBearerEvents { OnTokenValidated = SessionValidator.ValidateAsync };
     });
 builder.Services.AddAuthorization();
 
@@ -98,7 +101,11 @@ using (var scope = app.Services.CreateScope())
 }
 
 if (desktopParentPid is null) app.UseForwardedHeaders();
-app.UseExceptionHandler();
+// Bad requests (e.g. a body over the size limit) keep their own status code instead of becoming a 500.
+app.UseExceptionHandler(new ExceptionHandlerOptions
+{
+    StatusCodeSelector = ex => ex is BadHttpRequestException bad ? bad.StatusCode : StatusCodes.Status500InternalServerError
+});
 if (hosted) app.UseHsts();
 app.Use(async (ctx, next) =>
 {
@@ -106,6 +113,12 @@ app.Use(async (ctx, next) =>
     headers.XContentTypeOptions = "nosniff";
     headers.XFrameOptions = "DENY";
     headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    // Only this site's own scripts may run, so injected script can't read the sign-in token.
+    // Styles allow 'unsafe-inline' because Angular adds component styles at runtime.
+    // GitHub's API is used by the download page to find the latest installer.
+    headers.ContentSecurityPolicy = ContentSecurityPolicy;
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()";
+    headers["Cross-Origin-Opener-Policy"] = "same-origin";
     await next();
 });
 // In the desktop build the Angular app is published into wwwroot and served from the same origin as the API.
@@ -124,3 +137,11 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 if (serveClient) app.MapFallbackToFile("index.html");
 
 app.Run();
+
+public partial class Program
+{
+    private const string ContentSecurityPolicy =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+        "font-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self'; " +
+        "form-action 'self'; frame-ancestors 'none'";
+}

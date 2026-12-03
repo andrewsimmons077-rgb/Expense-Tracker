@@ -26,6 +26,7 @@ public class TokenService(Microsoft.Extensions.Options.IOptions<JwtOptions> opti
             new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new Claim(JwtRegisteredClaimNames.Email, user.Email),
             new Claim("name", user.DisplayName),
+            new Claim(SessionValidator.StampClaim, user.SecurityStamp.ToString()),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
         var creds = new SigningCredentials(

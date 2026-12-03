@@ -1,0 +1,17 @@
+# Weekly checks for package updates. Security fixes get their own pull requests as soon as they're published.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /client
+    schedule: { interval: weekly }
+    groups:
+      angular: { patterns: ["@angular/*", "@angular-devkit/*"] }
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule: { interval: weekly }
+  - package-ecosystem: nuget
+    directory: /server/ExpenseTracker.Api
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

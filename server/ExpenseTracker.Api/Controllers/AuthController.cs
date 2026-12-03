@@ -49,9 +49,37 @@ public class AuthController(AppDbContext db, TokenService tokens, IPasswordHashe
     {
         var email = req.Email.Trim().ToLowerInvariant();
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
-        if (user is null || hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password) == PasswordVerificationResult.Failed)
-            return Unauthorized(new ProblemDetails { Title = "Invalid email or password." });
+        if (user is null)
+        {
+            // Check against a stand-in hash so an unknown email takes as long as a wrong password,
+            // which keeps the response time from revealing who has an account.
+            hasher.VerifyHashedPassword(StandInUser, StandInHash, req.Password);
+            return InvalidLogin();
+        }
 
+        var now = DateTime.UtcNow;
+        if (user.LockoutEndsAt > now)
+            return LockedOut();
+
+        var result = hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password);
+        if (result == PasswordVerificationResult.Failed)
+        {
+            user.FailedLoginCount++;
+            var locked = user.FailedLoginCount >= MaxFailedLogins;
+            if (locked)
+            {
+                user.FailedLoginCount = 0;
+                user.LockoutEndsAt = now.Add(LockoutDuration);
+            }
+            await db.SaveChangesAsync();
+            return locked ? LockedOut() : InvalidLogin();
+        }
+
+        user.FailedLoginCount = 0;
+        user.LockoutEndsAt = null;
+        if (result == PasswordVerificationResult.SuccessRehashNeeded)
+            user.PasswordHash = hasher.HashPassword(user, req.Password);
+        await db.SaveChangesAsync();
         return Ok(BuildResponse(user));
     }
 
@@ -66,7 +94,7 @@ public class AuthController(AppDbContext db, TokenService tokens, IPasswordHashe
     [Authorize]
     [HttpPost("change-password")]
     [EnableRateLimiting("auth")]
-    public async Task<IActionResult> ChangePassword(ChangePasswordRequest req)
+    public async Task<ActionResult<AuthResponse>> ChangePassword(ChangePasswordRequest req)
     {
         var user = await db.Users.FindAsync(User.GetUserId());
         if (user is null) return Unauthorized();
@@ -77,9 +105,38 @@ public class AuthController(AppDbContext db, TokenService tokens, IPasswordHashe
             return BadRequest(new ProblemDetails { Title = "New password must be different from the current one." });
 
         user.PasswordHash = hasher.HashPassword(user, req.NewPassword);
+        // Signs out every other device; this one gets a fresh token.
+        user.SecurityStamp = Guid.NewGuid();
         await db.SaveChangesAsync();
-        return NoContent();
+        return Ok(BuildResponse(user));
     }
+
+    /// <summary>Ends the session on every other device (e.g. a lost laptop). This device gets a fresh token.</summary>
+    [Authorize]
+    [HttpPost("sign-out-everywhere")]
+    public async Task<ActionResult<AuthResponse>> SignOutEverywhere()
+    {
+        var user = await db.Users.FindAsync(User.GetUserId());
+        if (user is null) return Unauthorized();
+        user.SecurityStamp = Guid.NewGuid();
+        await db.SaveChangesAsync();
+        return Ok(BuildResponse(user));
+    }
+
+    private const int MaxFailedLogins = 10;
+    private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+    private static readonly User StandInUser = new() { Email = "", DisplayName = "" };
+    private static string? _standInHash;
+    private string StandInHash => _standInHash ??= hasher.HashPassword(StandInUser, Guid.NewGuid().ToString());
+
+    private UnauthorizedObjectResult InvalidLogin() =>
+        Unauthorized(new ProblemDetails { Title = "Invalid email or password." });
+
+    private ObjectResult LockedOut() =>
+        StatusCode(StatusCodes.Status429TooManyRequests, new ProblemDetails
+        {
+            Title = $"Too many wrong passwords. Sign-in is paused for {LockoutDuration.TotalMinutes:0} minutes."
+        });
 
     private static UserDto ToDto(User user) => new(user.Id, user.Email, user.DisplayName, user.CreatedAt);
 

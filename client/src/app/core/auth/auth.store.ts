@@ -63,6 +63,8 @@ export const AuthStore = signalStore(
       register: (displayName: string, email: string, password: string) =>
         authenticate('/api/auth/register', { displayName, email, password }, '/'),
       clearError: () => patchState(store, { error: null }),
+      /** Stores the fresh token the server issues after a password change or "sign out everywhere". */
+      replaceSession: (res: AuthResponse) => setSession(res),
       logout() {
         try {
           localStorage.removeItem(STORAGE_KEY);

@@ -8,6 +8,13 @@ public class User
     public string PasswordHash { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>Copied into every sign-in token; changing it signs out every device.</summary>
+    public Guid SecurityStamp { get; set; } = Guid.NewGuid();
+    /// <summary>Wrong passwords in a row; reset by a successful sign-in.</summary>
+    public int FailedLoginCount { get; set; }
+    /// <summary>Sign-in is refused until this time after too many wrong passwords.</summary>
+    public DateTime? LockoutEndsAt { get; set; }
+
     /// <summary>Money the user has: last entered by hand, plus income credited on pay dates since.</summary>
     public decimal? Balance { get; set; }
     public DateTime? BalanceUpdatedAt { get; set; }

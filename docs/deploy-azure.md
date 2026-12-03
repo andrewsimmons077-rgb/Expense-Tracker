@@ -89,6 +89,9 @@ The first start creates the tables in `expense_tracker`. Later deploys apply any
 - **Site shows an error or won't start:** web app → **Monitoring** → **Log stream**, then reload the site. Common causes: a typo in `ConnectionStrings__Default`, or the database's networking setting from step 2 not ticked.
 - **Deploy fails with 401:** SCM Basic Auth Publishing Credentials is off, or the publish profile is out of date (download it again and update the secret).
 - **"Too many attempts":** sign-in, sign-up and password changes are limited to 10 a minute per IP address.
+- **"Too many wrong passwords":** after 10 wrong passwords in a row, that account's sign-in pauses for 15 minutes.
+
+Once the site is running, work through [the security checklist](security-checklist.md).
 
 ## Costs
 
